@@ -50,9 +50,9 @@ test('seven distinct scenes provide all twenty-one complete shooting guides', ()
   }
 });
 
-test('sixty-two photos have independent close readings instead of scene references', () => {
-  assert.equal(photos.length, 64);
-  assert.equal(new Set(photoIds).size, 64);
+test('sixty-six photos have independent close readings instead of scene references', () => {
+  assert.equal(photos.length, 66);
+  assert.equal(new Set(photoIds).size, 66);
   assert.deepEqual(photos.map(photo => photo.no), photos.map((_, index) => index + 1), 'photo numbers are explicit, stable, and sequential');
   assert.deepEqual(Object.keys(imageSources).sort(), [...photoIds].sort());
   for (const scene of scenes) {
@@ -72,13 +72,13 @@ test('sixty-two photos have independent close readings instead of scene referenc
     assert.equal(new Set([photo.observation, photo.composition, photo.light, photo.pose]).size, 4, photo.id);
   }
   for (const key of ['title', 'takeaway', 'alt', 'observation', 'composition', 'light', 'pose']) {
-    assert.equal(new Set(photos.map(photo => photo[key])).size, 64, `${key} must be image-specific`);
+    assert.equal(new Set(photos.map(photo => photo[key])).size, 66, `${key} must be image-specific`);
   }
 });
 
 test('each photo has its own complete three-step shooting exercise', () => {
-  assert.equal(new Set(photos.map(photo => photo.exercise)).size, 64);
-  assert.equal(new Set(photos.map(photo => photo.exercise.steps)).size, 64);
+  assert.equal(new Set(photos.map(photo => photo.exercise)).size, 66);
+  assert.equal(new Set(photos.map(photo => photo.exercise.steps)).size, 66);
   for (const photo of photos) {
     for (const key of ['position', 'camera', 'direction', 'check', 'avoid']) {
       assertText(photo.exercise[key], `${photo.id}/exercise/${key}`);
@@ -90,16 +90,16 @@ test('each photo has its own complete three-step shooting exercise', () => {
     for (const step of photo.exercise.steps) assertText(step, `${photo.id}/exercise/step`);
   }
   for (const key of ['position', 'camera', 'steps', 'direction', 'check', 'avoid']) {
-    assert.equal(new Set(photos.map(photo => JSON.stringify(photo.exercise[key]))).size, 64, `${key} must be image-specific`);
+    assert.equal(new Set(photos.map(photo => JSON.stringify(photo.exercise[key]))).size, 66, `${key} must be image-specific`);
   }
 });
 
-test('sixty-two distinct sources credit forty-six authors with safe source URLs and original sequence numbers', () => {
+test('sixty-six distinct sources credit fifty authors with safe source URLs and original sequence numbers', () => {
   const albumEntries = Object.entries(albums);
-  assert.equal(albumEntries.length, 53);
-  assert.equal(new Set(albumEntries.map(([, album]) => album.author)).size, 48);
-  assert.equal(new Set(albumEntries.map(([, album]) => album.sourceUrl)).size, 53);
-  assert.equal(new Set(albumEntries.map(([, album]) => album.authorUrl)).size, 48);
+  assert.equal(albumEntries.length, 55);
+  assert.equal(new Set(albumEntries.map(([, album]) => album.author)).size, 50);
+  assert.equal(new Set(albumEntries.map(([, album]) => album.sourceUrl)).size, 55);
+  assert.equal(new Set(albumEntries.map(([, album]) => album.authorUrl)).size, 50);
   assert.deepEqual([...new Set(photos.map(photo => photo.source.album))].sort(), Object.keys(albums).sort());
   const sourceRules = {
     cnu: {
@@ -151,9 +151,9 @@ test('sixty-two distinct sources credit forty-six authors with safe source URLs 
       assert.ok(Number.isInteger(source[key]) && source[key] > 0, `${photo.id}/${key}`);
     }
   }
-  assert.equal(new Set(photos.map(photo => `${photo.album.sourceUrl}#${photo.source.index}`)).size, 64);
+  assert.equal(new Set(photos.map(photo => `${photo.album.sourceUrl}#${photo.source.index}`)).size, 66);
   for (const key of ['image', 'previewUrl']) {
-    assert.equal(new Set(photos.map(photo => photo.source[key])).size, 64, key);
+    assert.equal(new Set(photos.map(photo => photo.source[key])).size, 66, key);
   }
 });
 
@@ -180,7 +180,7 @@ test('rights retain attribution without claiming CC0, a license version, or veri
   assert.match(sourceMeta.flickr.rights, /CC\s*BY\s*2\.0/);
 });
 
-test('all sixty-two local JPEGs are distinct, under 1.5 MB, and match metadata within one-pixel scaling', async () => {
+test('all sixty-six local JPEGs are distinct, under 1.5 MB, and match metadata within one-pixel scaling', async () => {
   const hashes = new Set();
   for (const photo of photos) {
     const source = photo.source;
@@ -211,7 +211,7 @@ test('all sixty-two local JPEGs are distinct, under 1.5 MB, and match metadata w
     assert.ok(Math.abs(source.width - source.sourceWidth * scale) <= 1, `${photo.id}: uncropped width`);
     assert.ok(Math.abs(source.height - source.sourceHeight * scale) <= 1, `${photo.id}: uncropped height`);
   }
-  assert.equal(hashes.size, 64, 'each study uses a different JPEG');
+  assert.equal(hashes.size, 66, 'each study uses a different JPEG');
 });
 
 test('scene selection defaults to all, supports filters, search, and their intersection', () => {
@@ -328,7 +328,7 @@ test('combined favorites preserve existing scene IDs alongside new photo IDs', (
   assert.deepEqual(saved, ['park', 'study-hands', 'coast', 'study-corridor']);
   assert.deepEqual(selectPhotos(photos, { view: 'saved', saved }).map(photo => photo.id), ['study-corridor', 'study-hands']);
   assert.deepEqual(selectScenes(scenes, { view: 'saved', saved }).map(scene => scene.id), ['park', 'coast']);
-  assert.deepEqual(selectPhotos(photos, { query: '日常咖啡' }).map(photo => photo.id), ['study-cafe-window', 'study-cafe-terrace', 'study-cafe-glass-peace', 'study-cafe-profile', 'study-cafe-laptop', 'study-cafe-chin-rest']);
+  assert.deepEqual(selectPhotos(photos, { query: '日常咖啡' }).map(photo => photo.id), ['study-cafe-window', 'study-cafe-terrace', 'study-cafe-glass-peace', 'study-cafe-profile', 'study-cafe-laptop', 'study-cafe-chin-rest', 'study-barista-spoon', 'study-copper-pot']);
 });
 
 test('photo selection and favorite toggling do not mutate photos, nested data, options, or saved IDs', () => {

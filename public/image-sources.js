@@ -263,6 +263,16 @@ export const albums = {
     source: 'flickr',
     title: 'Hiker in Mules Ear field Mt Diller in background', author: 'LassenNPS',
     sourceUrl: 'https://www.flickr.com/photos/61860846@N05/13172510775', authorUrl: 'https://www.flickr.com/photos/61860846@N05'
+  },
+  gwilym: {
+    source: 'wikimedia',
+    title: 'Gwilym Davies', author: 'Liz Clayton',
+    sourceUrl: 'https://commons.wikimedia.org/w/index.php?curid=6596608', authorUrl: 'https://commons.wikimedia.org/wiki/User:Confusedbee'
+  },
+  abughoshcoffee: {
+    source: 'wikimedia',
+    title: 'Turkish coffee in Abu Ghosh', author: 'Etan Tal',
+    sourceUrl: 'https://commons.wikimedia.org/w/index.php?curid=8282184', authorUrl: 'https://commons.wikimedia.org/wiki/User:%D7%90%D7%99%D7%AA%D7%9F_%D7%98%D7%9C'
   }
 };
 
@@ -285,7 +295,7 @@ export const sourceMeta = {
     name: 'Wikimedia Commons',
     workLabel: 'Commons 原作品页',
     rights: 'CC BY（署名，具体版本以原作品页标注为准，本站自愿保留署名）',
-    note: '照片来自 Wikimedia Commons，原作品页标注 CC BY 授权（署名），核对日期：2026-11-16、2026-11-17、2026-11-19、2026-11-23、2026-11-25。署名和原作链接随图保留，不代表人物肖像、场地或商标的额外授权。',
+    note: '照片来自 Wikimedia Commons，原作品页标注 CC BY 授权（署名），核对日期：2026-11-16、2026-11-17、2026-11-19、2026-11-23、2026-11-25、2026-11-30。署名和原作链接随图保留，不代表人物肖像、场地或商标的额外授权。',
     presentation: '使用 Commons 提供的原始 JPEG，保留完整画幅与原有影调，不做 AI 生成、重绘或裁切；并非原始高分辨率文件。'
   }
 };
@@ -612,5 +622,15 @@ export const imageSources = {
     album: 'lassennps', index: 1, image: 'images/study-meadow-stand.jpg',
     previewUrl: 'https://live.staticflickr.com/7183/13172510775_93e0f41ce7_b.jpg',
     width: 920, height: 1226, sourceWidth: 2112, sourceHeight: 2816
+  },
+  'study-barista-spoon': {
+    album: 'gwilym', index: 1, image: 'images/study-barista-spoon.jpg',
+    previewUrl: 'https://upload.wikimedia.org/wikipedia/commons/e/e9/Gwilym_Davies.jpg',
+    width: 667, height: 1000, sourceWidth: 667, sourceHeight: 1000
+  },
+  'study-copper-pot': {
+    album: 'abughoshcoffee', index: 1, image: 'images/study-copper-pot.jpg',
+    previewUrl: 'https://upload.wikimedia.org/wikipedia/commons/3/35/Turkish_coffee_in_Abu_Ghosh.jpg',
+    width: 920, height: 1303, sourceWidth: 1434, sourceHeight: 2031
   }
 };
