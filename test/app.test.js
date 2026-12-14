@@ -3,37 +3,41 @@ import assert from 'node:assert/strict';
 import { stat, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { scenes, modes } from '../public/data.js';
-import { photos } from '../public/photos.js';
-import { albums, imageSources, sourceMeta, practiceDisclosure } from '../public/image-sources.js';
-import { selectScenes, selectPhotos, parseSaved, toggleSaved } from '../public/model.js';
+import { studies } from '../public/studies.js';
+import { sourceNote } from '../public/credits.js';
+import { selectScenes, selectStudies, parseSaved, toggleSaved } from '../public/model.js';
 import { createAppServer } from '../server.js';
 
-const ids = scenes.map(scene => scene.id);
-const photoIds = photos.map(photo => photo.id);
+const sceneIds = scenes.map(scene => scene.id);
+const studyIds = studies.map(study => study.id);
+const validIds = [...sceneIds, ...studyIds];
 
 function assertText(value, label) {
   assert.ok(typeof value === 'string' && value.trim().length > 0, label);
 }
 
-function assertSourceUrl(value, hosts) {
-  const url = new URL(value);
-  assert.ok(['http:', 'https:'].includes(url.protocol), value);
-  assert.ok(hosts.includes(url.hostname), value);
-  assert.equal(url.username + url.password + url.port + url.hash, '', value);
-  return url;
+function assertInPercent(value, label) {
+  assert.ok(Number.isFinite(value) && value >= 0 && value <= 100, `${label}: ${value}`);
 }
 
-function deepFreeze(value) {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) deepFreeze(child);
+function jpegDimensions(bytes) {
+  for (let offset = 2; offset + 8 < bytes.length;) {
+    assert.equal(bytes[offset], 0xff, 'JPEG marker');
+    const marker = bytes[offset + 1];
+    if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+      return { width: bytes.readUInt16BE(offset + 7), height: bytes.readUInt16BE(offset + 5) };
+    }
+    if (marker === 0xda || marker === 0xd9) break;
+    const length = bytes.readUInt16BE(offset + 2);
+    assert.ok(length >= 2 && offset + 2 + length <= bytes.length, 'JPEG segment length');
+    offset += 2 + length;
   }
-  return value;
+  return null;
 }
 
-test('seven distinct scenes provide all twenty-one complete shooting guides', () => {
-  assert.deepEqual(ids, ['park', 'coast', 'street', 'mountain', 'architecture', 'field', 'cafe']);
-  assert.equal(new Set(ids).size, 7);
+test('seven distinct scenes still provide all twenty-one shooting guides', () => {
+  assert.deepEqual(sceneIds, ['park', 'coast', 'street', 'mountain', 'architecture', 'field', 'cafe']);
+  assert.equal(new Set(sceneIds).size, 7);
   assert.deepEqual(modes.map(mode => mode.id), ['landscape', 'portrait', 'interaction']);
   for (const scene of scenes) {
     assert.equal(scene.tags.length, 2);
@@ -41,7 +45,7 @@ test('seven distinct scenes provide all twenty-one complete shooting guides', ()
     for (const mode of modes) {
       const variant = scene.variants[mode.id];
       for (const key of ['title', 'summary', 'lens', 'distance', 'height', 'composition', 'position', 'direction', 'avoid', 'safety']) {
-        assert.ok(typeof variant[key] === 'string' && variant[key].length > 0, `${scene.id}/${mode.id}/${key}`);
+        assertText(variant[key], `${scene.id}/${mode.id}/${key}`);
       }
       assert.equal(variant.pose.length, 3);
       assert.equal(new Set(variant.pose).size, 3);
@@ -50,168 +54,139 @@ test('seven distinct scenes provide all twenty-one complete shooting guides', ()
   }
 });
 
-test('sixty-six photos have independent close readings instead of scene references', () => {
-  assert.equal(photos.length, 66);
-  assert.equal(new Set(photoIds).size, 66);
-  assert.deepEqual(photos.map(photo => photo.no), photos.map((_, index) => index + 1), 'photo numbers are explicit, stable, and sequential');
-  assert.deepEqual(Object.keys(imageSources).sort(), [...photoIds].sort());
-  for (const scene of scenes) {
-    assert.equal(Object.hasOwn(scene, 'image'), false, scene.id);
-    assert.equal(Object.hasOwn(scene, 'reference'), false, scene.id);
+test('fifteen studies are numbered sequentially and every scene is represented', () => {
+  assert.equal(studies.length, 15);
+  assert.equal(new Set(studyIds).size, 15);
+  assert.deepEqual(studies.map(study => study.no), studies.map((_, index) => index + 1));
+  assert.deepEqual(studies.map(study => study.id), studyIds);
+  assert.equal(studies[0].id, 'misty-path', 'hero study is the misty path');
+  for (const sceneId of sceneIds) {
+    assert.ok(studies.some(study => study.sceneId === sceneId), sceneId);
   }
-  for (const photo of photos) {
-    assert.match(photo.id, /^study-[a-z0-9-]+$/);
-    assert.ok(!ids.includes(photo.id), photo.id);
-    assert.ok(ids.includes(photo.sceneId), photo.id);
-    for (const key of ['title', 'takeaway', 'level', 'alt', 'observation', 'composition', 'light', 'pose']) {
-      assertText(photo[key], `${photo.id}/${key}`);
+  for (const study of studies) {
+    assert.match(study.id, /^[a-z0-9-]+$/);
+    assert.ok(sceneIds.includes(study.sceneId), study.id);
+    for (const key of ['title', 'oneLiner', 'lesson', 'level', 'alt']) {
+      assertText(study[key], `${study.id}/${key}`);
     }
-    assert.ok(Array.isArray(photo.tags) && photo.tags.length > 0, photo.id);
-    for (const tag of photo.tags) assertText(tag, `${photo.id}/tag`);
-    assert.equal(new Set(photo.tags).size, photo.tags.length, photo.id);
-    assert.equal(new Set([photo.observation, photo.composition, photo.light, photo.pose]).size, 4, photo.id);
+    assert.ok(['入门', '进阶'].includes(study.level), study.id);
+    assert.ok(Array.isArray(study.tags) && study.tags.length >= 3, study.id);
+    assert.equal(new Set(study.tags).size, study.tags.length, study.id);
+    for (const tag of study.tags) assertText(tag, `${study.id}/tag`);
+    assert.equal(study.image, `images/study-${study.id}.jpg`);
+    assert.ok(Number.isInteger(study.width) && study.width > 0, study.id);
+    assert.ok(Number.isInteger(study.height) && study.height > 0, study.id);
   }
-  for (const key of ['title', 'takeaway', 'alt', 'observation', 'composition', 'light', 'pose']) {
-    assert.equal(new Set(photos.map(photo => photo[key])).size, 66, `${key} must be image-specific`);
+  for (const key of ['title', 'oneLiner', 'lesson', 'alt']) {
+    assert.equal(new Set(studies.map(study => study[key])).size, 15, `${key} must be study-specific`);
   }
 });
 
-test('each photo has its own complete three-step shooting exercise', () => {
-  assert.equal(new Set(photos.map(photo => photo.exercise)).size, 66);
-  assert.equal(new Set(photos.map(photo => photo.exercise.steps)).size, 66);
-  for (const photo of photos) {
-    for (const key of ['position', 'camera', 'direction', 'check', 'avoid']) {
-      assertText(photo.exercise[key], `${photo.id}/exercise/${key}`);
-    }
-    assert.match(photo.exercise.camera, /1×/, photo.id);
-    assert.ok(Array.isArray(photo.exercise.steps), photo.id);
-    assert.equal(photo.exercise.steps.length, 3, photo.id);
-    assert.equal(new Set(photo.exercise.steps).size, 3, photo.id);
-    for (const step of photo.exercise.steps) assertText(step, `${photo.id}/exercise/step`);
-  }
-  for (const key of ['position', 'camera', 'steps', 'direction', 'check', 'avoid']) {
-    assert.equal(new Set(photos.map(photo => JSON.stringify(photo.exercise[key]))).size, 66, `${key} must be image-specific`);
-  }
-});
-
-test('sixty-six distinct sources credit fifty authors with safe source URLs and original sequence numbers', () => {
-  const albumEntries = Object.entries(albums);
-  assert.equal(albumEntries.length, 55);
-  assert.equal(new Set(albumEntries.map(([, album]) => album.author)).size, 50);
-  assert.equal(new Set(albumEntries.map(([, album]) => album.sourceUrl)).size, 55);
-  assert.equal(new Set(albumEntries.map(([, album]) => album.authorUrl)).size, 50);
-  assert.deepEqual([...new Set(photos.map(photo => photo.source.album))].sort(), Object.keys(albums).sort());
-  const sourceRules = {
-    cnu: {
-      hosts: ['www.cnu.cc', 'cnu.cc'],
-      previewHosts: ['imgoss.cnu.cc'],
-      routes: { sourceUrl: /^\/works\/[1-9]\d*$/, authorUrl: /^\/users\/[1-9]\d*$/ },
-      previewPath: /^\/\d{4}\/\d{2}\/[a-z0-9]+\.jpg$/i,
-      previewSearch: [['x-oss-process', 'style/content']]
-    },
-    flickr: {
-      hosts: ['www.flickr.com'],
-      previewHosts: ['live.staticflickr.com'],
-      routes: { sourceUrl: /^\/photos\/[^/]+\/[1-9]\d*\/?$/, authorUrl: /^\/photos\/[^/]+\/?$/ },
-      previewPath: /^\/\d+\/\d+_[0-9a-f]+_[a-z0-9]+\.jpg$/i,
-      previewSearch: []
-    },
-    wikimedia: {
-      hosts: ['commons.wikimedia.org'],
-      previewHosts: ['upload.wikimedia.org'],
-      routes: { sourceUrl: /^\/w\/index\.php$/, authorUrl: /^\/wiki\/User:.+$/ },
-      queryRules: { sourceUrl: /^\?curid=[1-9]\d*$/ },
-      previewPath: /^\/wikipedia\/commons\/[0-9a-f]\/[0-9a-f]{2}\/[^/]+\.jpg$/i,
-      previewSearch: []
-    }
-  };
-  for (const [id, album] of albumEntries) {
-    assert.ok(Object.hasOwn(sourceRules, album.source), `${id}/source`);
-    const rules = sourceRules[album.source];
-    for (const key of ['title', 'author']) assertText(album[key], `${id}/${key}`);
-    for (const key of ['sourceUrl', 'authorUrl']) {
-      const url = assertSourceUrl(album[key], rules.hosts);
-      assert.match(url.pathname, rules.routes[key], `${id}/${key}`);
-      if (rules.queryRules?.[key]) assert.match(url.search, rules.queryRules[key], `${id}/${key}`);
-      else assert.equal(url.search, '', `${id}/${key}`);
-    }
-  }
-  for (const photo of photos) {
-    const source = photo.source;
-    assert.equal(source, imageSources[photo.id], photo.id);
-    assert.ok(Object.hasOwn(albums, source.album), photo.id);
-    assert.equal(photo.album, albums[source.album], photo.id);
-    const rules = sourceRules[albums[source.album].source];
-    assert.ok(Number.isInteger(source.index) && source.index > 0, photo.id);
-    assert.match(source.image, /^images\/study-[a-z0-9-]+\.jpg$/, photo.id);
-    const preview = assertSourceUrl(source.previewUrl, rules.previewHosts);
-    assert.match(preview.pathname, rules.previewPath, photo.id);
-    assert.deepEqual([...preview.searchParams], rules.previewSearch, photo.id);
-    for (const key of ['width', 'height', 'sourceWidth', 'sourceHeight']) {
-      assert.ok(Number.isInteger(source[key]) && source[key] > 0, `${photo.id}/${key}`);
-    }
-  }
-  assert.equal(new Set(photos.map(photo => `${photo.album.sourceUrl}#${photo.source.index}`)).size, 66);
-  for (const key of ['image', 'previewUrl']) {
-    assert.equal(new Set(photos.map(photo => photo.source[key])).size, 66, key);
-  }
-});
-
-test('rights retain attribution without claiming CC0, a license version, or verified camera settings', () => {
-  assertText(practiceDisclosure, 'practiceDisclosure');
-  assert.match(practiceDisclosure, /练习步骤为本站建议/);
-  assert.match(practiceDisclosure, /未核实原作\s*EXIF/i);
-  assert.match(practiceDisclosure, /不推断实际焦距/);
-  for (const [id, meta] of Object.entries(sourceMeta)) {
-    for (const key of ['name', 'workLabel', 'rights', 'note', 'presentation']) assertText(meta[key], `${id}/${key}`);
-    assert.match(meta.rights, /署名/);
-    assert.match(meta.rights, /CC/);
-    assert.match(meta.note, /署名和原作链接/);
-    assert.match(meta.note, /不代表.*额外授权/);
-    assert.match(meta.presentation, /保留完整画幅/);
-    assert.match(meta.presentation, /不做.*裁切/);
-  }
-  const cnu = sourceMeta.cnu;
-  assert.doesNotMatch(cnu.rights, /CC\s*0|\d+(?:\.\d+)?|公有领域|公共领域/i);
-  assert.match(cnu.note, /未注明具体\s*CC\s*版本/i);
-  assert.match(cnu.note, /不等同于\s*CC\s*0/i);
-  const licenseClaims = `${cnu.rights} ${cnu.note.replace(/不等同于\s*CC\s*0/gi, '')}`;
-  assert.doesNotMatch(licenseClaims, /CC\s*0|\bCC(?:[\s-]+BY)?(?:[\s-]+(?:NC|ND|SA))*[\s-]*[1-9](?:\.\d+)?|creativecommons\.org\/(?:licenses|publicdomain)\//i);
-  assert.match(sourceMeta.flickr.rights, /CC\s*BY\s*2\.0/);
-});
-
-test('all sixty-six local JPEGs are distinct, under 1.5 MB, and match metadata within one-pixel scaling', async () => {
-  const hashes = new Set();
-  for (const photo of photos) {
-    const source = photo.source;
-    const file = new URL(`../public/${source.image}`, import.meta.url);
-    const info = await stat(file);
-    assert.ok(info.isFile(), photo.id);
-    assert.ok(info.size > 0 && info.size < 1_500_000, `${photo.id}: ${info.size} bytes`);
-    const bytes = await readFile(file);
-    assert.equal(bytes.length, info.size, photo.id);
-    assert.equal(bytes.readUInt16BE(0), 0xffd8, photo.id);
-    assert.equal(bytes.readUInt16BE(bytes.length - 2), 0xffd9, photo.id);
-    hashes.add(createHash('sha256').update(bytes).digest('hex'));
-    let dimensions;
-    for (let offset = 2; offset + 8 < bytes.length;) {
-      assert.equal(bytes[offset], 0xff, photo.id);
-      const marker = bytes[offset + 1];
-      if ([0xc0, 0xc1, 0xc2].includes(marker)) {
-        dimensions = { width: bytes.readUInt16BE(offset + 7), height: bytes.readUInt16BE(offset + 5) };
-        break;
+test('every study marks exactly three points and one nearby mistake', () => {
+  for (const study of studies) {
+    assert.ok(Array.isArray(study.annotations) && study.annotations.length === 3, study.id);
+    assert.deepEqual(study.annotations.map(point => point.no), [1, 2, 3], study.id);
+    for (const point of study.annotations) {
+      assertText(point.label, `${study.id}/annotation label`);
+      assertText(point.text, `${study.id}/annotation text`);
+      const { shape, marker } = point;
+      assert.ok(shape && ['line', 'rect'].includes(shape.type), `${study.id}/${point.no}/shape`);
+      const coordinates = shape.type === 'line' ? shape.points : shape.rect;
+      assert.equal(coordinates.length, 4, `${study.id}/${point.no}`);
+      for (const value of coordinates) assertInPercent(value, `${study.id}/${point.no}/coord`);
+      if (shape.type === 'line') {
+        assert.ok(shape.points[0] !== shape.points[2] || shape.points[1] !== shape.points[3], `${study.id}/${point.no}/line length`);
+      } else {
+        assert.ok(shape.rect[2] > 0 && shape.rect[3] > 0, `${study.id}/${point.no}/rect size`);
+        assert.ok(shape.rect[0] + shape.rect[2] <= 100 && shape.rect[1] + shape.rect[3] <= 100, `${study.id}/${point.no}/rect bounds`);
       }
-      if (marker === 0xda || marker === 0xd9) break;
-      const length = bytes.readUInt16BE(offset + 2);
-      assert.ok(length >= 2 && offset + 2 + length <= bytes.length, photo.id);
-      offset += 2 + length;
+      assert.ok(Array.isArray(marker) && marker.length === 2, `${study.id}/${point.no}/marker`);
+      for (const value of marker) assertInPercent(value, `${study.id}/${point.no}/marker`);
     }
-    assert.deepEqual(dimensions, { width: source.width, height: source.height }, photo.id);
-    const scale = Math.max(source.width, source.height) / Math.max(source.sourceWidth, source.sourceHeight);
-    assert.ok(Math.abs(source.width - source.sourceWidth * scale) <= 1, `${photo.id}: uncropped width`);
-    assert.ok(Math.abs(source.height - source.sourceHeight * scale) <= 1, `${photo.id}: uncropped height`);
+    assert.equal(new Set(study.annotations.map(point => point.label)).size, 3, study.id);
+    assert.equal(new Set(study.annotations.map(point => point.text)).size, 3, study.id);
+    assertText(study.mistake.text, `${study.id}/mistake`);
+    assertText(study.mistake.fix, `${study.id}/fix`);
+    if (study.mistake.marker) {
+      for (const value of study.mistake.marker) assertInPercent(value, `${study.id}/mistake marker`);
+    }
   }
-  assert.equal(hashes.size, 66, 'each study uses a different JPEG');
+  const labels = studies.flatMap(study => study.annotations.map(point => point.label));
+  assert.equal(new Set(labels).size, labels.length, 'annotation labels are study-specific');
+  assert.equal(new Set(studies.map(study => study.mistake.fix)).size, 15);
+});
+
+test('each drill has three numbers, three steps, and one sentence to say', () => {
+  for (const study of studies) {
+    const drill = study.drill;
+    for (const key of ['distance', 'height', 'lens', 'say', 'check', 'avoid']) {
+      assertText(drill[key], `${study.id}/drill/${key}`);
+    }
+    assert.match(drill.lens, /1×/, study.id);
+    assert.equal(drill.steps.length, 3, study.id);
+    assert.equal(new Set(drill.steps).size, 3, study.id);
+    for (const step of drill.steps) assertText(step, `${study.id}/drill/step`);
+  }
+  for (const key of ['say', 'check', 'avoid', 'steps']) {
+    assert.equal(new Set(studies.map(study => JSON.stringify(study.drill[key]))).size, 15, `${key} must be study-specific`);
+  }
+});
+
+test('each study credits an Unsplash author with a page, a profile, and the Unsplash License', () => {
+  const authors = new Set();
+  const pages = new Set();
+  for (const study of studies) {
+    const credit = study.credit;
+    for (const key of ['author', 'licenseLabel']) assertText(credit[key], `${study.id}/${key}`);
+    assert.equal(credit.licenseLabel, 'Unsplash License', study.id);
+    const page = new URL(credit.pageUrl);
+    assert.equal(page.hostname, 'unsplash.com', study.id);
+    assert.match(page.pathname, /^\/photos\/[A-Za-z0-9_-]+$/, study.id);
+    assert.equal(page.search + page.hash, '', study.id);
+    const profile = new URL(credit.authorUrl);
+    assert.equal(profile.hostname, 'unsplash.com', study.id);
+    assert.match(profile.pathname, /^\/@[A-Za-z0-9_]+$/, study.id);
+    assert.equal(profile.search + profile.hash, '', study.id);
+    authors.add(credit.author);
+    pages.add(credit.pageUrl);
+  }
+  assert.equal(authors.size, 15);
+  assert.equal(pages.size, 15);
+});
+
+test('source note separates the site reading from the original photo and its EXIF', () => {
+  assertText(sourceNote, 'sourceNote');
+  assert.match(sourceNote, /本站基于可见画面/);
+  assert.match(sourceNote, /不核实原作\s*EXIF/i);
+  assert.match(sourceNote, /不推断实际焦距/);
+  assert.match(sourceNote, /不代表原作者的分割或拍摄机位/);
+});
+
+test('all fifteen local JPEGs are distinct, small, and match their declared dimensions', async () => {
+  const hashes = new Set();
+  for (const study of studies) {
+    const file = new URL(`../public/${study.image}`, import.meta.url);
+    const info = await stat(file);
+    assert.ok(info.isFile(), study.id);
+    assert.ok(info.size > 0 && info.size < 500_000, `${study.id}: ${info.size} bytes`);
+    const bytes = await readFile(file);
+    assert.equal(bytes.length, info.size, study.id);
+    assert.equal(bytes.readUInt16BE(0), 0xffd8, study.id);
+    assert.equal(bytes.readUInt16BE(bytes.length - 2), 0xffd9, study.id);
+    assert.deepEqual(jpegDimensions(bytes), { width: study.width, height: study.height }, study.id);
+    assert.ok(Math.max(study.width, study.height) <= 1600, `${study.id} served size`);
+    hashes.add(createHash('sha256').update(bytes).digest('hex'));
+  }
+  assert.equal(hashes.size, 15, 'each study uses a different JPEG');
+});
+
+test('index preloads the hero image and no longer references retired photo data', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<link rel="preload" as="image" href="images\/study-misty-path\.jpg">/);
+  assert.match(html, /<script type="module" src="app\.js"><\/script>/);
+  for (const retired of ['photos.js', 'image-sources.js', 'study-corridor']) {
+    assert.ok(!html.includes(retired), retired);
+  }
 });
 
 test('scene selection defaults to all, supports filters, search, and their intersection', () => {
@@ -224,16 +199,77 @@ test('scene selection defaults to all, supports filters, search, and their inter
   assert.equal(selectScenes(scenes, { query: '   ' }).length, 7);
 });
 
-test('saved view only includes saved scenes and respects filters', () => {
-  assert.deepEqual(selectScenes(scenes, { view: 'saved', saved: ['coast', 'park'] }).map(scene => scene.id), ['park', 'coast']);
-  assert.equal(selectScenes(scenes, { view: 'saved', saved: [] }).length, 0);
-  assert.equal(selectScenes(scenes, { view: 'saved', saved: ['coast'], category: 'park' }).length, 0);
-  assert.deepEqual(selectScenes(scenes, { view: 'saved', saved: ['coast'], query: '海边' }).map(scene => scene.id), ['coast']);
+test('study selection handles defaults, scene filters, saved view, and search', () => {
+  assert.equal(selectStudies(studies).length, 15);
+  assert.equal(selectStudies(studies, { category: 'all', query: ' \t\n ', view: 'explore', saved: [] }).length, 15);
+  assert.deepEqual(selectStudies([], { category: 'park', query: '树', view: 'saved', saved: studyIds }), []);
+  assert.deepEqual(selectStudies(studies, { category: 'unknown' }), []);
+  assert.deepEqual(selectStudies(studies, { query: '完全不存在的精读内容' }), []);
+  assert.deepEqual(selectStudies(studies, { view: 'saved' }), []);
+  assert.deepEqual(selectStudies(studies, { view: 'saved', saved: [] }), []);
+  assert.deepEqual(selectStudies(studies, { view: 'saved', saved: [...sceneIds, 'unknown', null, {}, 3] }), []);
+  assert.equal(selectStudies(studies, { view: 'explore', saved: ['study-hands'] }).length, 15);
+  for (const category of sceneIds) {
+    assert.deepEqual(selectStudies(studies, { category }).map(study => study.id), studies.filter(study => study.sceneId === category).map(study => study.id), category);
+  }
+  assert.deepEqual(selectStudies(studies, { view: 'saved', saved: ['ridge-pair', 'misty-path', 'park'] }).map(study => study.id), ['misty-path', 'ridge-pair']);
+  assert.deepEqual(selectStudies(studies, { category: 'park', view: 'saved', saved: ['ridge-pair'] }), []);
+});
+
+test('search covers authors, tags, annotations, mistakes, and drill language', () => {
+  for (const [query, expected] of [
+    ['  Piwnicki  ', ['misty-path']],
+    ['光柱', ['misty-path']],
+    ['灯串', ['lantern-alley']],
+    ['汗毛', []],
+    ['窗框', ['cafe-window-night']],
+    ['把镜头贴到玻璃上', ['cafe-window-night']],
+    ['虚成一层紫雾', ['dusk-field']],
+    ['贴肩', ['sea-silhouette']],
+    ['大雾', []]
+  ]) {
+    assert.deepEqual(selectStudies(studies, { query }).map(study => study.id), expected, query);
+  }
+  assert.ok(selectStudies(studies, { query: '剪影' }).length >= 3);
+  assert.ok(selectStudies(studies, { query: 'Marek' }).length === 1);
+});
+
+test('study search indexes every reading and drill field independently', () => {
+  const paths = [
+    ['title'], ['oneLiner'], ['lesson'], ['level'], ['alt'],
+    ['tags', 0], ['credit', 'author'],
+    ['annotations', 0, 'label'], ['annotations', 1, 'text'],
+    ['mistake', 'text'], ['mistake', 'fix'],
+    ['drill', 'distance'], ['drill', 'say'], ['drill', 'check'], ['drill', 'avoid'],
+    ['drill', 'steps', 0], ['drill', 'steps', 1], ['drill', 'steps', 2]
+  ];
+  for (const path of paths) {
+    const target = structuredClone(studies[0]);
+    const other = structuredClone(studies[1]);
+    let parent = target;
+    for (const key of path.slice(0, -1)) parent = parent[key];
+    parent[path.at(-1)] = 'UniqueSearchToken';
+    assert.deepEqual(
+      selectStudies([target, other], { query: '  uNIQUEsEARCHtOKEN  ' }).map(study => study.id),
+      [target.id],
+      path.join('.')
+    );
+  }
+});
+
+test('study filters intersect scene, search, and saved IDs while keeping study order', () => {
+  const saved = ['ridge-pair', 'misty-path', 'window-light', 'ridge-pair', 'park', 'unknown'];
+  assert.deepEqual(selectStudies(studies, { view: 'saved', saved }).map(study => study.id), ['misty-path', 'ridge-pair', 'window-light']);
+  assert.deepEqual(selectStudies(studies, { category: 'mountain', query: '剪影' }).map(study => study.id), ['ridge-pair', 'ridge-hiker']);
+  assert.deepEqual(selectStudies(studies, { category: 'mountain', view: 'saved', saved }).map(study => study.id), ['ridge-pair']);
+  assert.deepEqual(selectStudies(studies, { query: '窗', view: 'saved', saved }).map(study => study.id), ['window-light']);
+  assert.deepEqual(selectStudies(studies, { category: 'mountain', query: '窗', view: 'saved', saved: ['window-light'] }), []);
 });
 
 test('favorite parsing tolerates corrupt storage and rejects unknown values', () => {
-  for (const raw of [null, 'not json', '{}', 'null', '42', '"park"']) assert.deepEqual(parseSaved(raw, ids), []);
-  assert.deepEqual(parseSaved('["park","park","coast","unknown",null,{},3,"<img onerror=alert(1)>"]', ids), ['park', 'coast']);
+  for (const raw of [null, 'not json', '{}', 'null', '42', '"park"']) assert.deepEqual(parseSaved(raw, validIds), []);
+  assert.deepEqual(parseSaved('["park","park","coast","unknown",null,{},3,"<img onerror=alert(1)>"]', validIds), ['park', 'coast']);
+  assert.deepEqual(parseSaved(JSON.stringify(['misty-path', 'park', 'misty-path']), validIds), ['misty-path', 'park']);
 });
 
 test('toggling favorites is reversible and does not mutate its input', () => {
@@ -244,107 +280,14 @@ test('toggling favorites is reversible and does not mutate its input', () => {
   assert.deepEqual(toggleSaved(toggleSaved(saved, 'coast'), 'coast'), saved);
 });
 
-test('photo selection handles defaults, empty inputs, unknown filters, and all scene categories', () => {
-  assert.deepEqual(selectPhotos(photos), photos);
-  assert.deepEqual(selectPhotos(photos, {}), photos);
-  assert.deepEqual(selectPhotos(photos, { category: 'all', query: ' \t\n ', view: 'explore', saved: [] }), photos);
-  assert.deepEqual(selectPhotos([], { category: 'park', query: '树', view: 'saved', saved: photoIds }), []);
-  assert.deepEqual(selectPhotos([]), []);
-  assert.deepEqual(selectPhotos(photos, { category: 'unknown' }), []);
-  assert.deepEqual(selectPhotos(photos, { query: '完全不存在的精读内容' }), []);
-  assert.deepEqual(selectPhotos(photos, { view: 'saved' }), []);
-  assert.deepEqual(selectPhotos(photos, { view: 'saved', saved: [] }), []);
-  assert.deepEqual(selectPhotos(photos, { view: 'saved', saved: [...ids, 'unknown', null, {}, 3] }), []);
-  assert.deepEqual(selectPhotos(photos, { view: 'explore', saved: ['study-hands'] }), photos);
-  for (const category of ids) {
-    assert.deepEqual(selectPhotos(photos, { category }), photos.filter(photo => photo.sceneId === category), category);
-  }
-});
-
-test('photo search finds authors, albums, techniques, close readings, tags, and exercise instructions', () => {
-  for (const [query, expected] of [
-    ['  KuNaL  ', ['study-mountain-scale', 'study-slope', 'study-golden-ridge']],
-    ['lansh蓝', ['study-tree-standing', 'study-tree-seated', 'study-leaves', 'study-fruit-stall']],
-    ['清寂之年', ['study-corridor', 'study-orange', 'study-hands']],
-    ['引导线', ['study-corridor']],
-    ['低机位', []],
-    ['鼻梁', ['study-leaves']],
-    ['明暗聚焦', ['study-hands']],
-    ['慢慢剥一瓣橘子', ['study-orange']]
-  ]) {
-    assert.deepEqual(selectPhotos(photos, { query }).map(photo => photo.id), expected, query);
-  }
-});
-
-test('photo search indexes every reading and exercise field independently', () => {
-  const paths = [
-    ['title'], ['takeaway'], ['alt'], ['observation'], ['composition'], ['light'], ['pose'],
-    ['tags', 0], ['album', 'author'], ['album', 'title'],
-    ['exercise', 'position'], ['exercise', 'camera'], ['exercise', 'direction'],
-    ['exercise', 'check'], ['exercise', 'avoid'],
-    ['exercise', 'steps', 0], ['exercise', 'steps', 1], ['exercise', 'steps', 2]
-  ];
-  for (const path of paths) {
-    const target = structuredClone(photos[0]);
-    const other = structuredClone(photos[1]);
-    let parent = target;
-    for (const key of path.slice(0, -1)) parent = parent[key];
-    parent[path.at(-1)] = 'UniqueSearchToken';
-    assert.deepEqual(
-      selectPhotos([target, other], { query: '  uNIQUEsEARCHtOKEN  ' }).map(photo => photo.id),
-      [target.id],
-      path.join('.')
-    );
-  }
-});
-
-test('photo filters intersect scene, search, and saved photo IDs while retaining gallery order', () => {
-  const saved = ['study-hands', 'study-corridor', 'study-orange', 'study-hands', 'park', 'unknown'];
-  assert.deepEqual(selectPhotos(photos, { view: 'saved', saved }).map(photo => photo.id), ['study-corridor', 'study-orange', 'study-hands']);
-  assert.deepEqual(selectPhotos(photos, { category: 'park', query: '微醺十月' }).map(photo => photo.id), ['study-orange', 'study-hands']);
-  assert.deepEqual(selectPhotos(photos, { category: 'park', view: 'saved', saved }).map(photo => photo.id), ['study-orange', 'study-hands']);
-  assert.deepEqual(selectPhotos(photos, { query: '手部细节', view: 'saved', saved }).map(photo => photo.id), ['study-hands']);
-  assert.deepEqual(selectPhotos(photos, { category: 'park', query: '微醺十月', view: 'saved', saved: ['study-hands', 'study-corridor'] }).map(photo => photo.id), ['study-hands']);
-  assert.deepEqual(selectPhotos(photos, { category: 'park', query: '微醺十月', view: 'saved', saved: ['study-corridor'] }), []);
-  assert.deepEqual(selectPhotos(photos, { category: 'architecture', query: '明暗聚焦', view: 'saved', saved }), []);
-});
-
-test('photo-only favorite parsing excludes scene IDs when only photo IDs are allowed', () => {
-  const validIds = Object.freeze([...photoIds]);
-  for (const raw of [null, '', 'not json', '{}', 'null', '42', 'true', '"study-corridor"', '["study-hands",']) {
-    assert.deepEqual(parseSaved(raw, validIds), [], String(raw));
-  }
-  const raw = JSON.stringify([...ids, 'study-hands', 'study-hands', 'study-corridor', 'unknown', null, {}, 3, ['study-orange'], '<img onerror=alert(1)>']);
-  assert.deepEqual(parseSaved(raw, validIds), ['study-hands', 'study-corridor']);
-  assert.deepEqual(parseSaved(JSON.stringify(ids), validIds), []);
-  assert.deepEqual(parseSaved(JSON.stringify(photoIds), validIds), photoIds);
-  assert.deepEqual(parseSaved(raw, []), []);
-  assert.deepEqual(validIds, photoIds);
-  assert.deepEqual(selectPhotos(photos, { view: 'saved', saved: parseSaved(raw, validIds) }).map(photo => photo.id), ['study-corridor', 'study-hands']);
-});
-
-test('combined favorites preserve existing scene IDs alongside new photo IDs', () => {
-  const saved = parseSaved('["park","study-hands","coast","study-corridor","study-hands","unknown"]', [...ids, ...photoIds]);
-  assert.deepEqual(saved, ['park', 'study-hands', 'coast', 'study-corridor']);
-  assert.deepEqual(selectPhotos(photos, { view: 'saved', saved }).map(photo => photo.id), ['study-corridor', 'study-hands']);
-  assert.deepEqual(selectScenes(scenes, { view: 'saved', saved }).map(scene => scene.id), ['park', 'coast']);
-  assert.deepEqual(selectPhotos(photos, { query: '日常咖啡' }).map(photo => photo.id), ['study-cafe-window', 'study-cafe-terrace', 'study-cafe-glass-peace', 'study-cafe-profile', 'study-cafe-laptop', 'study-cafe-chin-rest', 'study-barista-spoon', 'study-copper-pot']);
-});
-
-test('photo selection and favorite toggling do not mutate photos, nested data, options, or saved IDs', () => {
-  const input = deepFreeze(structuredClone(photos));
-  const before = structuredClone(input);
-  const saved = Object.freeze(['study-hands', 'study-corridor']);
-  const options = Object.freeze({ category: 'park', query: '  微醺十月  ', view: 'saved', saved });
-  selectPhotos(input);
-  selectPhotos(input, { query: 'KUNAL' });
-  assert.deepEqual(selectPhotos(input, options).map(photo => photo.id), ['study-hands']);
-  assert.deepEqual(input, before);
-  assert.deepEqual(options, { category: 'park', query: '  微醺十月  ', view: 'saved', saved: ['study-hands', 'study-corridor'] });
-  assert.deepEqual(toggleSaved(saved, 'study-orange'), ['study-hands', 'study-corridor', 'study-orange']);
-  assert.deepEqual(toggleSaved(saved, 'study-hands'), ['study-corridor']);
-  assert.deepEqual(toggleSaved(toggleSaved(saved, 'study-orange'), 'study-orange'), saved);
-  assert.deepEqual(saved, ['study-hands', 'study-corridor']);
+test('selection and toggling do not mutate studies, options, or saved IDs', () => {
+  const snapshot = structuredClone(studies);
+  const saved = Object.freeze(['ridge-pair', 'misty-path']);
+  const options = Object.freeze({ category: 'park', query: '光柱', view: 'saved', saved });
+  assert.deepEqual(selectStudies(studies, options).map(study => study.id), ['misty-path']);
+  assert.deepEqual(studies, snapshot);
+  assert.deepEqual(options, { category: 'park', query: '光柱', view: 'saved', saved: ['ridge-pair', 'misty-path'] });
+  assert.deepEqual(saved, ['ridge-pair', 'misty-path']);
 });
 
 test('static server delivers the app without exposing files outside public', async t => {
@@ -352,7 +295,7 @@ test('static server delivers the app without exposing files outside public', asy
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
-  for (const [path, contentType] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/data.js', 'text/javascript'], ['/photos.js', 'text/javascript'], ['/image-sources.js', 'text/javascript'], ['/style.css', 'text/css'], ['/favicon.svg', 'image/svg+xml'], [`/${photos[0].source.image}`, 'image/jpeg']]) {
+  for (const [path, contentType] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/data.js', 'text/javascript'], ['/studies.js', 'text/javascript'], ['/credits.js', 'text/javascript'], ['/style.css', 'text/css'], ['/favicon.svg', 'image/svg+xml'], ['/images/study-misty-path.jpg', 'image/jpeg']]) {
     await t.test(`serves ${path}`, async () => {
       const response = await fetch(`${base}${path}`);
       assert.equal(response.status, 200);
@@ -362,6 +305,12 @@ test('static server delivers the app without exposing files outside public', asy
       assert.ok((await response.arrayBuffer()).byteLength > 0);
     });
   }
+  await t.test('retired data endpoints are gone', async () => {
+    for (const path of ['/photos.js', '/image-sources.js']) {
+      const response = await fetch(`${base}${path}`);
+      assert.equal(response.status, 404, path);
+    }
+  });
   await t.test('HEAD returns headers without a response body', async () => {
     const response = await fetch(base, { method: 'HEAD' });
     assert.equal(response.status, 200);

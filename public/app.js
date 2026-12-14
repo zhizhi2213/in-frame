@@ -1,15 +1,15 @@
 import { scenes, modes } from './data.js';
-import { photos } from './photos.js';
-import { selectScenes, selectPhotos, parseSaved, toggleSaved } from './model.js';
-import { sourceMeta, practiceDisclosure } from './image-sources.js';
+import { studies } from './studies.js';
+import { selectScenes, selectStudies, parseSaved, toggleSaved } from './model.js';
+import { sourceNote } from './credits.js';
 
 const $ = selector => document.querySelector(selector);
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const sceneIcons = { park: 'tree', coast: 'wave', street: 'street', mountain: 'mountain', architecture: 'arch', cafe: 'cup', field: 'flower' };
 const modeIcons = { landscape: 'grid', portrait: 'person', interaction: 'camera' };
-const storageKey = 'in-frame:saved-scenes:v1';
-const validIds = [...scenes, ...photos].map(item => item.id);
+const storageKey = 'in-frame:saved:v2';
+const validIds = [...scenes, ...studies].map(item => item.id);
 let storageAvailable = true;
 let saved = [];
 try {
@@ -17,30 +17,30 @@ try {
 } catch {
   storageAvailable = false;
 }
-const state = { view: 'explore', category: 'all', query: '', saved, scene: null, mode: 'landscape', step: null, photo: null, photoOrder: [] };
+const state = { view: 'explore', category: 'all', query: '', saved, scene: null, mode: 'landscape', step: null, study: null, studyOrder: [], guides: true, activePoint: null };
 const shotDialog = $('#shot-dialog');
 const guideDialog = $('#guide-dialog');
 const photoDialog = $('#photo-dialog');
 let toastTimer;
 let opener;
 
-function photoCredit(photo, full = false) {
-  const meta = sourceMeta[photo.album.source] ?? sourceMeta.cnu;
-  return `<div class="photo-credit"><p class="credit-author">摄影 / ${escape(photo.album.author)}</p><p><cite>《${escape(photo.album.title)}》</cite> · 原图集第 ${photo.source.index} 张</p><div class="credit-links"><a href="${escape(photo.album.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escape(meta.workLabel)} ↗</a>${full ? `<a href="${escape(photo.album.authorUrl)}" target="_blank" rel="noopener noreferrer">作者主页 ↗</a><a href="${escape(photo.source.previewUrl)}" target="_blank" rel="noopener noreferrer">原站数字预览 ↗</a>` : ''}</div><p class="credit-rights">原站声明：${escape(meta.rights)}</p>${full ? `<details class="source-policy"><summary>来源与使用说明</summary><p class="credit-note">${escape(meta.note)}</p><p class="credit-note">${escape(meta.presentation)}</p></details>` : ''}</div>`;
+function photoCredit(study, full = false) {
+  const credit = study.credit;
+  return `<div class="photo-credit"><p class="credit-author">摄影 / ${escape(credit.author)}</p><p>${escape(credit.place ? `${credit.place} · ` : '')}Unsplash</p><div class="credit-links"><a href="${escape(credit.pageUrl)}" target="_blank" rel="noopener noreferrer">原图页面 ↗</a><a href="${escape(credit.authorUrl)}" target="_blank" rel="noopener noreferrer">作者主页 ↗</a></div><p class="credit-rights">${full ? 'Unsplash License · 可免费使用' : escape(credit.licenseLabel)}</p>${full ? `<details class="source-policy"><summary>来源与使用说明</summary><p class="credit-note">照片来自 Unsplash，遵循 Unsplash License：可免费用于个人或商业用途，无强制署名要求。本站保留作者与原图链接，仅作学习解析。</p><p class="credit-note">${escape(sourceNote)}</p></details>` : ''}</div>`;
 }
 
 function renderHero() {
-  const photo = photos[0];
-  $('#hero-artwork').innerHTML = `<span class="artwork-label">本期精读 01 / 人在风景里，而不只是站在风景前</span><button class="hero-photo-frame" data-photo="${photo.id}" aria-label="精读：${escape(photo.title)}"><img class="hero-photo" src="${photo.source.image}" alt="${escape(photo.alt)}" width="${photo.source.width}" height="${photo.source.height}" fetchpriority="high"></button><figcaption>${photoCredit(photo)}</figcaption><button class="hero-practice" data-photo="${photo.id}">为什么人站在这里，照片就好看？ ${icon('arrow')}</button>`;
-  $('#photo-total').textContent = String(photos.length).padStart(2, '0');
-  $('#author-total').textContent = String(new Set(photos.map(photo => photo.album.author)).size).padStart(2, '0');
+  const study = studies[0];
+  $('#hero-artwork').innerHTML = `<span class="artwork-label">本期精读 01 / ${study.lesson}</span><button class="hero-photo-frame" data-study="${study.id}" aria-label="精读：${escape(study.title)}"><img class="hero-photo" src="${study.image}" alt="${escape(study.alt)}" width="${study.width}" height="${study.height}" fetchpriority="high"></button><figcaption>${photoCredit(study)}</figcaption><button class="hero-practice" data-study="${study.id}">${escape(study.oneLiner)} ${icon('arrow')}</button>`;
+  $('#photo-total').textContent = String(studies.length).padStart(2, '0');
+  $('#author-total').textContent = String(new Set(studies.map(study => study.credit.author)).size).padStart(2, '0');
   $('#exercise-total').textContent = String(scenes.length * 3);
-  $('#image-presentation').textContent = sourceMeta[photo.album.source]?.presentation ?? sourceMeta.cnu.presentation;
-  $('#practice-disclosure').textContent = practiceDisclosure;
+  $('#image-presentation').textContent = '照片保留完整画幅，只在上面叠加讲解用的辅助标注；不裁切、不改色。';
+  $('#practice-disclosure').textContent = sourceNote;
 }
 
 function renderFilters() {
-  const categories = state.view === 'explore' ? scenes.filter(scene => photos.some(photo => photo.sceneId === scene.id)) : scenes;
+  const categories = state.view === 'explore' ? scenes.filter(scene => studies.some(study => study.sceneId === scene.id)) : scenes;
   $('#scene-filters').innerHTML = [{ id: 'all', category: '全部场景' }, ...categories].map(scene => `<button class="filter${state.category === scene.id ? ' active' : ''}" data-category="${scene.id}" aria-pressed="${state.category === scene.id}">${icon(sceneIcons[scene.id] || 'grid')}${scene.category}</button>`).join('');
 }
 
@@ -50,16 +50,15 @@ function saveButton(item) {
 }
 
 function renderCards() {
-  const visiblePhotos = state.view === 'practice' ? [] : selectPhotos(photos, state);
+  const visibleStudies = state.view === 'practice' ? [] : selectStudies(studies, state);
   const visibleScenes = state.view === 'explore' ? [] : selectScenes(scenes, state);
-  $('#scene-grid').classList.toggle('photo-grid', state.view !== 'practice');
-  $('#scene-grid').innerHTML = visiblePhotos.map(photo => `<article class="scene-card photo-card" data-item="${photo.id}">
-    <div class="card-toolbar"><span class="card-category">${String(photo.no).padStart(2, '0')} / ${escape(photo.level)}</span>${saveButton(photo)}</div>
-    <div class="card-photo"><button class="photo-open" data-photo="${photo.id}" aria-label="精读：${escape(photo.title)}"><img src="${photo.source.image}" alt="${escape(photo.alt)}" width="${photo.source.width}" height="${photo.source.height}" loading="lazy" decoding="async"></button></div>
-    <div class="card-body"><button class="card-heading" data-photo="${photo.id}"><h3>${escape(photo.title)}</h3>${icon('arrow')}</button><p class="card-subtitle">${escape(photo.takeaway)}</p><div class="card-tags"><div>${photo.tags.map(tag => `<span class="tag">${escape(tag)}</span>`).join('')}</div><button class="card-more" data-photo="${photo.id}">逐张解析 ${icon('chevron')}</button></div></div>
-    <div class="card-credit">${photoCredit(photo)}</div></article>`).join('') + visibleScenes.map(scene => `<article class="scene-card practice-card" data-item="${scene.id}"><div class="card-toolbar"><span class="card-category">${icon(sceneIcons[scene.id])}${scene.category} / 跟拍</span>${saveButton(scene)}</div><div class="practice-symbol">${icon(sceneIcons[scene.id])}<span>独立练习 · 3 种拍法</span></div><div class="card-body"><button class="card-heading" data-open="${scene.id}"><h3>${escape(scene.title)}</h3>${icon('arrow')}</button><p class="card-subtitle">${escape(scene.subtitle)}</p><div class="card-tags"><div>${scene.tags.map(tag => `<span class="tag">${escape(tag)}</span>`).join('')}</div><button class="card-more" data-open="${scene.id}">开始跟拍 ${icon('chevron')}</button></div></div></article>`).join('');
-  const total = visiblePhotos.length + visibleScenes.length;
-  $('#result-count').textContent = state.view === 'practice' ? `${visibleScenes.length} 个场景 · ${visibleScenes.length * 3} 种拍法` : `${visiblePhotos.length} 张精读${state.view === 'saved' ? ` · ${visibleScenes.length} 个跟拍场景` : ' · 每张独立解析'}`;
+  $('#scene-grid').classList.toggle('study-grid', state.view !== 'practice');
+  $('#scene-grid').innerHTML = visibleStudies.map(study => `<article class="study-card" data-item="${study.id}">
+    <div class="study-card-cover"><button class="study-open" data-study="${study.id}" aria-label="精读：${escape(study.title)}"><img src="${study.image}" alt="${escape(study.alt)}" width="${study.width}" height="${study.height}" loading="lazy" decoding="async"><span class="study-no">${String(study.no).padStart(2, '0')}</span><span class="study-lesson">${escape(study.lesson)}</span></button><span class="study-save">${saveButton(study)}</span></div>
+    <div class="study-card-body"><button class="study-heading" data-study="${study.id}"><h3>${escape(study.title)}</h3></button><p class="study-oneliner">${escape(study.oneLiner)}</p><div class="study-meta"><span>${escape(study.credit.author)}</span><span>${icon('arrow')}</span></div></div>
+  </article>`).join('') + visibleScenes.map(scene => `<article class="scene-card practice-card" data-item="${scene.id}"><div class="card-toolbar"><span class="card-category">${icon(sceneIcons[scene.id])}${scene.category} / 跟拍</span>${saveButton(scene)}</div><div class="practice-symbol">${icon(sceneIcons[scene.id])}<span>独立练习 · 3 种拍法</span></div><div class="card-body"><button class="card-heading" data-open="${scene.id}"><h3>${escape(scene.title)}</h3>${icon('arrow')}</button><p class="card-subtitle">${escape(scene.subtitle)}</p><div class="card-tags"><div>${scene.tags.map(tag => `<span class="tag">${escape(tag)}</span>`).join('')}</div><button class="card-more" data-open="${scene.id}">开始跟拍 ${icon('chevron')}</button></div></div></article>`).join('');
+  const total = visibleStudies.length + visibleScenes.length;
+  $('#result-count').textContent = state.view === 'practice' ? `${visibleScenes.length} 个场景 · ${visibleScenes.length * 3} 种拍法` : `${visibleStudies.length} 张精读${state.view === 'saved' ? ` · ${visibleScenes.length} 个跟拍场景` : ' · 每张一个方法'}`;
   const count = $('#saved-count');
   count.textContent = state.saved.length;
   count.hidden = state.saved.length === 0;
@@ -67,7 +66,7 @@ function renderCards() {
   $('#scene-grid').hidden = total === 0;
   const noFavorites = state.view === 'saved' && state.saved.length === 0;
   $('#empty-title').textContent = noFavorites ? '把值得多看一眼的，留下来' : '没有找到符合条件的内容';
-  $('#empty-description').textContent = noFavorites ? '收藏一张照片或一个跟拍场景，下次回来继续练习。' : '试试“坐姿”“逆光”或作者名字，也可以清除筛选。';
+  $('#empty-description').textContent = noFavorites ? '收藏一张照片或一个跟拍场景，下次回来继续练习。' : '试试“引导线”“逆光”或作者名字，也可以清除筛选。';
   $('#empty-reset').textContent = state.view === 'saved' ? '去看照片精读' : '清除筛选，看看全部';
 }
 
@@ -82,7 +81,7 @@ function setView(view, shouldScroll = true) {
     button.setAttribute('aria-pressed', active);
   });
   const headings = {
-    explore: ['ONE PHOTO, ONE LESSON', '一张照片，学会一个小方法。', '不是刷过就算。看看人在哪里、光从哪里来，再带着一个动作去练习。'],
+    explore: ['ONE PHOTO, ONE METHOD', '一张照片，学会一个方法。', '照片上标出要看的三处，再用三个数字把同一张拍回来。'],
     practice: ['TAKE IT INTO THE FIELD', '看懂以后，带着步骤出门。', '7 个日常场景，21 种独立练习；手绘示意不代表原作机位，也不是原作复刻。'],
     saved: ['YOUR PERSONAL STUDY SHELF', '值得再看一遍的，都在这里。', '照片精读与跟拍场景一起收藏，仅保存在当前浏览器。']
   };
@@ -90,7 +89,7 @@ function setView(view, shouldScroll = true) {
   $('#section-eyebrow').textContent = eyebrow;
   $('#section-title').textContent = title;
   $('#section-description').textContent = description;
-  $('#scene-search').placeholder = view === 'practice' ? '搜索场景、姿势…' : '搜索技巧、动作、作者…';
+  $('#scene-search').placeholder = view === 'practice' ? '搜索场景、姿势…' : '搜索方法、动作、作者…';
   renderFilters();
   renderCards();
   if (shouldScroll) scrollToScenes();
@@ -133,37 +132,92 @@ function saveItem(id) {
   showToast(persisted ? (isSaved ? '已收藏，下次来这里找灵感' : '已取消收藏') : '浏览器无法保存收藏，本次页面内仍可使用');
 }
 
-function renderPhotoDetail() {
-  const photo = photos.find(item => item.id === state.photo);
-  const index = state.photoOrder.indexOf(photo.id);
-  const scene = scenes.find(item => item.id === photo.sceneId);
-  const exercise = photo.exercise;
-  $('#photo-content').innerHTML = `<div class="study-intro"><div><span class="section-eyebrow">${escape(scene.category)} / ${escape(photo.level)}</span><h2 id="photo-title" tabindex="-1">${escape(photo.title)}</h2><p>${escape(photo.takeaway)}</p></div><button class="detail-save" data-save="${photo.id}" aria-pressed="${state.saved.includes(photo.id)}">${icon('bookmark')}${state.saved.includes(photo.id) ? '已收藏' : '收藏'}</button></div>
-    <div class="study-layout"><figure class="study-image"><img src="${photo.source.image}" alt="${escape(photo.alt)}" width="${photo.source.width}" height="${photo.source.height}"><figcaption>${photoCredit(photo, true)}</figcaption></figure>
-    <div class="study-reading"><p class="reading-label">先看照片 / 本站视觉解读</p>${[['01', '画面里，实际有什么', photo.observation], ['02', '构图与人景关系', photo.composition], ['03', '光线与色彩', photo.light], ['04', '动作、视线与身体', photo.pose]].map(([number, title, text]) => `<section class="reading-section"><h3><span>${number}</span>${title}</h3><p>${escape(text)}</p></section>`).join('')}
-      <section class="photo-exercise"><span class="section-eyebrow">TRY IT YOUR WAY / 本站练习建议</span><h3>这次出门，只练这一件事。</h3><p><strong>人物位置</strong>${escape(exercise.position)}</p><p><strong>摄影师机位</strong>${escape(exercise.camera)}</p><ol class="pose-list">${exercise.steps.map((step, i) => `<li><span>0${i + 1}</span>${escape(step)}</li>`).join('')}</ol><blockquote class="direction"><small>可以这样引导</small>“${escape(exercise.direction)}”</blockquote><p class="exercise-check"><strong>拍完自查</strong>${escape(exercise.check)}</p><p class="safety-note">少踩一个坑 · ${escape(exercise.avoid)}</p></section>
-      <p class="analysis-disclosure">${escape(practiceDisclosure)}卡片标题是本站学习点，不是原作者作品名；原图集信息见署名。</p></div></div>
-    <nav class="photo-pager" aria-label="逐张精读翻页"><button class="button secondary" data-photo-jump="-1" ${index === 0 ? 'disabled' : ''}>上一张</button><span role="status" aria-live="polite">${index + 1} / ${state.photoOrder.length}<small>当前筛选结果</small></span><button class="button primary" data-photo-jump="1" ${index === state.photoOrder.length - 1 ? 'disabled' : ''}>下一张 ${icon('arrow')}</button></nav>`;
+function shapeMarkup(annotation) {
+  const shape = annotation.shape;
+  if (!shape) return '';
+  if (shape.type === 'line') {
+    const [x1, y1, x2, y2] = shape.points;
+    const d = `M${x1} ${y1}L${x2} ${y2}`;
+    return `<g class="annot-shape" data-annot="${annotation.no}"><path class="halo" d="${d}"/><path class="core" d="${d}"/></g>`;
+  }
+  const [x, y, w, h] = shape.rect;
+  return `<g class="annot-shape" data-annot="${annotation.no}"><rect class="halo" x="${x}" y="${y}" width="${w}" height="${h}"/><rect class="core" x="${x}" y="${y}" width="${w}" height="${h}"/></g>`;
 }
 
-function openPhoto(id, trigger) {
+function annotatedPhoto(study, full) {
+  const shapes = study.annotations.map(shapeMarkup).join('') + (study.mistake?.shape ? `<g class="mistake-shape" data-annot="x"><rect class="halo" x="${study.mistake.shape.rect[0]}" y="${study.mistake.shape.rect[1]}" width="${study.mistake.shape.rect[2]}" height="${study.mistake.shape.rect[3]}"/><rect class="core" x="${study.mistake.shape.rect[0]}" y="${study.mistake.shape.rect[1]}" width="${study.mistake.shape.rect[2]}" height="${study.mistake.shape.rect[3]}"/></g>` : '');
+  return `<div class="annotated-photo${state.guides ? '' : ' guides-hidden'}" data-active="${state.activePoint ?? ''}">
+    <img src="${study.image}" alt="${escape(study.alt)}" width="${study.width}" height="${study.height}">
+    <svg class="annotation-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g class="thirds"><path d="M33.33 0V100M66.67 0V100M0 33.33H100M0 66.67H100"/></g>${shapes}</svg>
+    ${study.annotations.map(point => `<button class="annot-marker${state.activePoint === point.no ? ' active' : ''}" data-x="${point.marker[0]}" data-y="${point.marker[1]}" data-annot-focus="${point.no}" aria-label="标注 ${point.no}：${escape(point.label)}" aria-pressed="${state.activePoint === point.no}">${point.no}</button>`).join('')}
+    ${study.mistake?.marker ? `<span class="mistake-marker" data-x="${study.mistake.marker[0]}" data-y="${study.mistake.marker[1]}" aria-hidden="true">×</span>` : ''}
+    <button class="guide-toggle" data-action="toggle-guides" aria-pressed="${state.guides}">${icon('grid')}${state.guides ? '隐藏辅助线' : '显示辅助线'}</button>
+    ${full ? '<span class="study-watermark">本站标注 · 非原作</span>' : ''}
+  </div>`;
+}
+
+function positionMarkers(root) {
+  root.querySelectorAll('.annot-marker, .mistake-marker').forEach(element => {
+    element.style.left = `${element.dataset.x}%`;
+    element.style.top = `${element.dataset.y}%`;
+  });
+}
+
+function renderStudyDetail() {
+  const study = studies.find(item => item.id === state.study);
+  const index = state.studyOrder.indexOf(study.id);
+  const scene = scenes.find(item => item.id === study.sceneId);
+  const isSaved = state.saved.includes(study.id);
+  const points = study.annotations.map(point => `<li><button class="study-point${state.activePoint === point.no ? ' active' : ''}" data-annot-row="${point.no}" aria-pressed="${state.activePoint === point.no}"><span class="point-no">0${point.no}</span><span class="point-body"><b>${escape(point.label)}</b><small>${escape(point.text)}</small></span></button></li>`).join('');
+  $('#photo-content').innerHTML = `<div class="study-intro"><div><span class="section-eyebrow">${escape(scene.category)} / ${escape(study.lesson)} / ${escape(study.level)}</span><h2 id="photo-title" tabindex="-1">${escape(study.title)}</h2><p>${escape(study.oneLiner)}</p></div><button class="detail-save" data-save="${study.id}" aria-pressed="${isSaved}">${icon('bookmark')}${isSaved ? '已收藏' : '收藏'}</button></div>
+    <div class="study-layout"><figure class="study-image">${annotatedPhoto(study, true)}<figcaption>${photoCredit(study, true)}</figcaption></figure>
+    <div class="study-reading"><div class="study-points-head"><span class="reading-label">照片上标了 3 处</span><p>点一下号码，看它指的地方。</p></div><ol class="study-points">${points}</ol>
+      <section class="study-drill"><span class="section-eyebrow">照着拍 / 三个数字</span><h3>把这一张，拍回你的相机里。</h3><div class="drill-numbers"><div><span>站多远</span><b>${escape(study.drill.distance)}</b></div><div><span>镜头多高</span><b>${escape(study.drill.height)}</b></div><div><span>用什么镜头</span><b>${escape(study.drill.lens)}</b></div></div><ol class="drill-steps">${study.drill.steps.map((step, i) => `<li><span>0${i + 1}</span>${escape(step)}</li>`).join('')}</ol><blockquote class="direction"><small>对着同伴，直接这样说</small>“${escape(study.drill.say)}”</blockquote><p class="exercise-check"><strong>拍完只看一处</strong>${escape(study.drill.check)}</p><p class="avoid">少踩一个坑 · ${escape(study.drill.avoid)}</p></section>
+      ${study.mistake ? `<section class="study-mistake"><span class="section-eyebrow">差一点会怎样</span><p>${escape(study.mistake.text)}</p><p class="fix"><strong>改法</strong>${escape(study.mistake.fix)}</p></section>` : ''}
+      <p class="analysis-disclosure">${escape(sourceNote)}</p></div></div>
+    <nav class="photo-pager" aria-label="逐张精读翻页"><button class="button secondary" data-study-jump="-1" ${index === 0 ? 'disabled' : ''}>上一张</button><span role="status" aria-live="polite">${index + 1} / ${state.studyOrder.length}<small>当前筛选结果</small></span><button class="button primary" data-study-jump="1" ${index === state.studyOrder.length - 1 ? 'disabled' : ''}>下一张 ${icon('arrow')}</button></nav>`;
+  positionMarkers($('#photo-content'));
+}
+
+function openStudy(id, trigger) {
   opener = trigger;
-  const visible = state.view === 'practice' ? [] : selectPhotos(photos, state);
-  state.photoOrder = (visible.some(photo => photo.id === id) ? visible : photos).map(photo => photo.id);
-  state.photo = id;
-  renderPhotoDetail();
+  const visible = state.view === 'practice' ? [] : selectStudies(studies, state);
+  state.studyOrder = (visible.some(study => study.id === id) ? visible : studies).map(study => study.id);
+  state.study = id;
+  state.activePoint = null;
+  state.guides = true;
+  renderStudyDetail();
   photoDialog.showModal();
   document.body.classList.add('modal-open');
   photoDialog.scrollTop = 0;
 }
 
-function changePhoto(delta) {
-  const index = state.photoOrder.indexOf(state.photo) + delta;
-  if (index < 0 || index >= state.photoOrder.length) return;
-  state.photo = state.photoOrder[index];
-  renderPhotoDetail();
+function changeStudy(delta) {
+  const index = state.studyOrder.indexOf(state.study) + delta;
+  if (index < 0 || index >= state.studyOrder.length) return;
+  state.study = state.studyOrder[index];
+  state.activePoint = null;
+  state.guides = true;
+  renderStudyDetail();
   photoDialog.scrollTop = 0;
   $('#photo-title').focus({ preventScroll: true });
+}
+
+function focusPoint(no) {
+  state.activePoint = state.activePoint === no ? null : no;
+  const active = state.activePoint;
+  const photo = $('.annotated-photo');
+  if (photo) photo.dataset.active = active ?? '';
+  document.querySelectorAll('[data-annot-focus]').forEach(button => {
+    const on = Number(button.dataset.annotFocus) === active;
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-pressed', on);
+  });
+  document.querySelectorAll('[data-annot-row]').forEach(button => {
+    const on = Number(button.dataset.annotRow) === active;
+    button.classList.toggle('active', on);
+    button.setAttribute('aria-pressed', on);
+  });
 }
 
 function background(sceneId) {
@@ -213,7 +267,7 @@ function direction(variant) {
   return `<blockquote class="direction"><small>不知道怎么引导？直接照着说</small>“${escape(variant.direction)}”</blockquote>`;
 }
 
-function renderDetail() {
+function renderSceneDetail() {
   const scene = scenes.find(item => item.id === state.scene);
   const variant = scene.variants[state.mode];
   if (state.step !== null) {
@@ -248,7 +302,7 @@ function openScene(id, trigger) {
   state.scene = id;
   state.mode = 'landscape';
   state.step = null;
-  renderDetail();
+  renderSceneDetail();
   shotDialog.showModal();
   document.body.classList.add('modal-open');
   shotDialog.scrollTop = 0;
@@ -256,7 +310,7 @@ function openScene(id, trigger) {
 
 function updateStep(next) {
   state.step = next;
-  renderDetail();
+  renderSceneDetail();
   shotDialog.scrollTop = 0;
   const title = $('#detail-title');
   title.setAttribute('tabindex', '-1');
@@ -274,7 +328,7 @@ for (const dialog of [shotDialog, guideDialog, photoDialog]) {
     toast.hidden = true;
     document.body.append(toast);
     if (opener?.isConnected) opener.focus({ preventScroll: true });
-    else ($(`[data-photo="${state.photo}"]`) || $(`[data-open="${state.scene}"]`) || $('[data-view="explore"]')).focus({ preventScroll: true });
+    else ($(`[data-study="${state.study}"]`) || $(`[data-open="${state.scene}"]`) || $('[data-view="explore"]')).focus({ preventScroll: true });
   });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
@@ -295,12 +349,14 @@ document.addEventListener('click', event => {
     return;
   }
   if (button.dataset.save) return saveItem(button.dataset.save);
-  if (button.dataset.photo) return openPhoto(button.dataset.photo, button);
-  if (button.dataset.photoJump) return changePhoto(Number(button.dataset.photoJump));
+  if (button.dataset.study) return openStudy(button.dataset.study, button);
+  if (button.dataset.studyJump) return changeStudy(Number(button.dataset.studyJump));
+  if (button.dataset.annotFocus) return focusPoint(Number(button.dataset.annotFocus));
+  if (button.dataset.annotRow) return focusPoint(Number(button.dataset.annotRow));
   if (button.dataset.open) return openScene(button.dataset.open, button);
   if (button.dataset.mode) {
     state.mode = button.dataset.mode;
-    renderDetail();
+    renderSceneDetail();
     $(`[data-mode="${state.mode}"]`).focus({ preventScroll: true });
     return;
   }
@@ -311,8 +367,16 @@ document.addEventListener('click', event => {
     case 'guide-start': closeDialog(guideDialog); setView('explore'); break;
     case 'close-shot': closeDialog(shotDialog); break;
     case 'close-photo': closeDialog(photoDialog); break;
+    case 'toggle-guides': {
+      state.guides = !state.guides;
+      const photo = $('.annotated-photo');
+      photo?.classList.toggle('guides-hidden', !state.guides);
+      button.setAttribute('aria-pressed', state.guides);
+      button.innerHTML = `${icon('grid')}${state.guides ? '隐藏辅助线' : '显示辅助线'}`;
+      break;
+    }
     case 'start-walk': updateStep(0); break;
-    case 'back-detail': state.step = null; renderDetail(); shotDialog.scrollTop = 0; $(`[data-mode="${state.mode}"]`).focus({ preventScroll: true }); break;
+    case 'back-detail': state.step = null; renderSceneDetail(); shotDialog.scrollTop = 0; $(`[data-mode="${state.mode}"]`).focus({ preventScroll: true }); break;
     case 'next-step': updateStep(Math.min(4, state.step + 1)); break;
     case 'previous-step': updateStep(Math.max(0, state.step - 1)); break;
   }
@@ -323,7 +387,7 @@ $('#scene-search').addEventListener('input', event => { state.query = event.targ
 photoDialog.addEventListener('keydown', event => {
   if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
-  changePhoto(event.key === 'ArrowRight' ? 1 : -1);
+  changeStudy(event.key === 'ArrowRight' ? 1 : -1);
 });
 shotDialog.addEventListener('keydown', event => {
   if (!event.target.matches('[data-mode]') || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -331,17 +395,17 @@ shotDialog.addEventListener('keydown', event => {
   const index = modes.findIndex(mode => mode.id === state.mode);
   const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (index + (event.key === 'ArrowRight' ? 1 : 2)) % 3;
   state.mode = modes[next].id;
-  renderDetail();
+  renderSceneDetail();
   $(`[data-mode="${state.mode}"]`).focus();
 });
 window.addEventListener('storage', event => {
   if (event.key !== storageKey && event.key !== null) return;
   state.saved = parseSaved(event.newValue, validIds);
   renderCards();
-  if (shotDialog.open && state.step === null) renderDetail();
+  if (shotDialog.open && state.step === null) renderSceneDetail();
   if (photoDialog.open) {
     const button = $('#photo-content [data-save]');
-    const isSaved = state.saved.includes(state.photo);
+    const isSaved = state.saved.includes(state.study);
     button.setAttribute('aria-pressed', isSaved);
     button.innerHTML = `${icon('bookmark')}${isSaved ? '已收藏' : '收藏'}`;
   }
